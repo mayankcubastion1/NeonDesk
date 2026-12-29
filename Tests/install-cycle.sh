@@ -110,5 +110,18 @@ printf '0\t%s\n' "$HOME/Pictures/NeonDesk/w.png" > "$BACKUP/wallpaper.txt"
 uninstall; expect "own still rejected" $? 1
 expect "own still not applied" "$([[ -e $FAKE/osascript.log ]] && echo yes || echo no)" no
 
+# Prebuilt release layout installs without a compiler.
+rm -rf "$BACKUP"
+mv "$ROOT/build/"* "$ROOT/"
+rm "$ROOT/build.sh"
+echo third > "$STORE"
+install; expect "prebuilt install" $? 0
+expect "prebuilt applied" "$(cat "$STORE")" neondesk
+uninstall; expect "prebuilt uninstall" $? 0
+expect "prebuilt restored" "$(cat "$STORE")" third
+rm -rf "$ROOT/NeonDesk.saver"
+install; expect "incomplete package refused" $? 1
+expect "no backup from refused install" "$([[ -e $BACKUP ]] && echo yes || echo no)" no
+
 echo "install cycle: $passed passed, $failed failed"
 (( failed == 0 ))

@@ -12,9 +12,27 @@ APP_DEST="$HOME/Applications/NeonDesk.app"
 SAVER_DEST="$HOME/Library/Screen Savers/NeonDesk.saver"
 STORE="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
 
-mkdir -p "$STATE" "$BACKUP" "$HOME/Applications" "$HOME/Library/Screen Savers" "$HOME/Pictures/NeonDesk"
+# Release packages ship prebuilt bundles next to the scripts folder and need no compiler.
+if [[ ! -f "$ROOT/build.sh" ]]; then
+  APP_SRC="$ROOT/NeonDesk.app"
+  SAVER_SRC="$ROOT/NeonDesk.saver"
+  if [[ ! -d "$APP_SRC" || ! -d "$SAVER_SRC" ]]; then
+    echo "NeonDesk.app and NeonDesk.saver must sit next to the scripts folder." >&2
+    exit 1
+  fi
+  if [[ "$(uname -m)" != arm64 ]]; then
+    echo "This NeonDesk package requires an Apple Silicon Mac." >&2
+    exit 1
+  fi
+  for bundle in "$APP_SRC" "$SAVER_SRC"; do
+    codesign --verify --deep --strict "$bundle"
+  done
+else
+  mkdir -p "$STATE"
+  "$ROOT/build.sh"
+fi
 
-"$ROOT/build.sh"
+mkdir -p "$BACKUP" "$HOME/Applications" "$HOME/Library/Screen Savers" "$HOME/Pictures/NeonDesk"
 
 # Backups are written once per install cycle, so reinstalling keeps the originals.
 if [[ ! -f "$BACKUP/dock.txt" ]]; then
@@ -72,8 +90,10 @@ cp -R "$APP_SRC" "$APP_DEST"
 rm -rf "$SAVER_DEST"
 cp -R "$SAVER_SRC" "$SAVER_DEST"
 
-codesign --force --deep -s - "$APP_DEST"
-codesign --force --deep -s - "$SAVER_DEST"
+if [[ -f "$ROOT/build.sh" ]]; then
+  codesign --force --deep -s - "$APP_DEST"
+  codesign --force --deep -s - "$SAVER_DEST"
+fi
 
 "$APP_DEST/Contents/MacOS/NeonDesk" --write-stills
 

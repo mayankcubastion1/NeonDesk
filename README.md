@@ -153,6 +153,8 @@ NeonDesk/
   scripts/install.sh
   scripts/uninstall.sh
   scripts/test.sh
+  scripts/package.sh         builds a release ZIP with prebuilt bundles
+  packaging/INSTALL.md
   Tests/                     checks for settings, fitting, weather, and install/uninstall
   build.sh
 ```

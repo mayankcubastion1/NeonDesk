@@ -106,5 +106,5 @@ fi
 
 rmdir "$BACKUP" 2>/dev/null || true
 
-echo "NeonDesk removed. Source is still in $ROOT."
+echo "NeonDesk removed. The files in $ROOT were kept."
 exit $status_code
