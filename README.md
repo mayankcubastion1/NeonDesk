@@ -51,7 +51,9 @@ macOS may warn that the binary is ad-hoc signed. Build it yourself with the scri
 ./scripts/uninstall.sh
 ```
 
-puts your wallpaper, dock magnification, login item, and screensaver back. Your settings stay on disk; see [Setup and reset](#setup-and-reset) to remove them.
+puts your wallpaper, dock magnification, login item, and screensaver back. The originals are saved once in `~/NeonDesk/state/backup`, so reinstalling does not overwrite them; keep that folder until you uninstall. If no wallpaper backup exists, the script warns and leaves the desktop as it is. Your settings stay on disk; see [Setup and reset](#setup-and-reset) to remove them.
+
+On recent macOS versions you may need to choose NeonDesk yourself in System Settings → Screen Saver.
 
 ---
 
@@ -151,7 +153,7 @@ NeonDesk/
   scripts/install.sh
   scripts/uninstall.sh
   scripts/test.sh
-  Tests/                     checks for settings, fitting, and weather
+  Tests/                     checks for settings, fitting, weather, and install/uninstall
   build.sh
 ```
 
