@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import IOKit.ps
 
@@ -282,22 +283,48 @@ enum WallpaperService {
         return urls
     }
 
+    /// macOS caches desktop images by path, so each distinct image gets its own file name.
+    static func desktopCopy(of still: URL, in directory: URL = stillDir) throws -> URL {
+        let data = try Data(contentsOf: still)
+        let digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let copy = directory.appendingPathComponent("desktop-\(digest).png")
+        if !FileManager.default.fileExists(atPath: copy.path) {
+            try data.write(to: copy, options: .atomic)
+        }
+        return copy
+    }
+
+    /// Removes superseded copies so an old name or reminder does not linger on disk.
+    static func pruneDesktopCopies(keeping keep: Set<URL>, in directory: URL = stillDir) {
+        let kept = Set(keep.map(\.lastPathComponent))
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix("desktop-") && name.hasSuffix(".png") && !kept.contains(name) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
     static func applyStills() {
         guard !LocalPaths.isIsolated else { return }
+        var applied = Set<URL>()
+        var complete = true
         for screen in NSScreen.screens {
             let pixelWidth = screen.frame.width * screen.backingScaleFactor
-            let url: URL
-            if pixelWidth >= 2400 {
-                url = stillURL(for: CGSize(width: 2560, height: 1664))
-            } else {
-                url = stillURL(for: CGSize(width: 1920, height: 1080))
+            let still = stillURL(for: pixelWidth >= 2400 ? CGSize(width: 2560, height: 1664) : CGSize(width: 1920, height: 1080))
+            guard let url = try? desktopCopy(of: still) else {
+                complete = false
+                continue
             }
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
-                .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
-                .allowClipping: true
-            ])
+            do {
+                try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
+                    .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
+                    .allowClipping: true
+                ])
+                applied.insert(url)
+            } catch {
+                complete = false
+            }
         }
+        if complete && !applied.isEmpty { pruneDesktopCopies(keeping: applied) }
     }
 
     static var wallpaperStore: URL {

@@ -292,6 +292,22 @@ do {
     check(child(["--child-read"], home: freshStore().directory) == "NeonDesk", "another home stays neutral")
 }
 
+// Desktop image paths change with content
+do {
+    let dir = freshStore().directory
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let still = dir.appendingPathComponent("wallpaper-1x1.png")
+    try Data("one".utf8).write(to: still)
+    let first = try WallpaperService.desktopCopy(of: still, in: dir)
+    check(try WallpaperService.desktopCopy(of: still, in: dir) == first, "same image keeps its path")
+    try Data("two".utf8).write(to: still)
+    let second = try WallpaperService.desktopCopy(of: still, in: dir)
+    check(second != first, "changed image gets a new path")
+    WallpaperService.pruneDesktopCopies(keeping: [second], in: dir)
+    let left = Set(try FileManager.default.contentsOfDirectory(atPath: dir.path))
+    check(left == [still.lastPathComponent, second.lastPathComponent], "only superseded copies pruned")
+}
+
 // Wallpaper backup
 do {
     let state = freshStore().directory
