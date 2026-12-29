@@ -13,6 +13,7 @@ final class DeskModel {
     private let spotifyReader: () -> SpotifySnapshot?
     private let reminderReader: () -> String?
     private let writesStills: Bool
+    private let lyricsFetcher: (SpotifySnapshot) async -> [LyricLine]
     private var weatherGeneration = 0
 
     var settings: UserSettings { observer.settings }
@@ -23,8 +24,12 @@ final class DeskModel {
         weatherTransport: @escaping WeatherService.Transport = WeatherService.live,
         spotifyReader: @escaping () -> SpotifySnapshot? = SpotifyService.snapshot,
         reminderReader: @escaping () -> String? = CursorReminder.latestTitle,
-        writesStills: Bool = true
+        writesStills: Bool = true,
+        lyricsFetcher: @escaping (SpotifySnapshot) async -> [LyricLine] = {
+            await LyricsService.fetch(artist: $0.artist, title: $0.title, album: $0.album, duration: $0.duration)
+        }
     ) {
+        self.lyricsFetcher = lyricsFetcher
         observer = SettingsObserver(store: store)
         self.weatherTransport = weatherTransport
         self.spotifyReader = spotifyReader
@@ -416,12 +421,7 @@ final class DeskModel {
     }
 
     private func refreshLyrics(for snapshot: SpotifySnapshot, key: String) async {
-        let lines = await LyricsService.fetch(
-            artist: snapshot.artist,
-            title: snapshot.title,
-            album: snapshot.album,
-            duration: snapshot.duration
-        )
+        let lines = await lyricsFetcher(snapshot)
         await MainActor.run {
             guard self.lyricsKey == key else { return }
             self.lyrics = LyricSheet(trackID: key, lines: lines)

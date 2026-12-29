@@ -300,16 +300,33 @@ enum WallpaperService {
         }
     }
 
-    static func backupCurrent(to stateDir: URL) {
-        var lines: [String] = []
-        for (index, screen) in NSScreen.screens.enumerated() {
-            if let url = NSWorkspace.shared.desktopImageURL(for: screen) {
-                lines.append("\(index)\t\(url.path)")
-            }
+    static var wallpaperStore: URL {
+        LocalPaths.home.appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+    }
+
+    /// Records the desktop once, before NeonDesk first changes it. scripts/install.sh uses the same layout.
+    static func backupCurrent(
+        to stateDir: URL,
+        store: URL = wallpaperStore,
+        current: () -> [URL?] = { NSScreen.screens.map { NSWorkspace.shared.desktopImageURL(for: $0) } }
+    ) {
+        let fm = FileManager.default
+        let backup = stateDir.appendingPathComponent("backup", isDirectory: true)
+        let storeCopy = backup.appendingPathComponent("wallpaper-store.plist")
+        let paths = backup.appendingPathComponent("wallpaper.txt")
+        guard !fm.fileExists(atPath: storeCopy.path), !fm.fileExists(atPath: paths.path) else { return }
+        let urls = current()
+        let own = stillDir.standardizedFileURL.path + "/"
+        // A desktop already showing NeonDesk is not an original worth keeping.
+        guard !urls.contains(where: { $0?.standardizedFileURL.path.hasPrefix(own) == true }) else { return }
+        try? fm.createDirectory(at: backup, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: store), !data.isEmpty {
+            try? data.write(to: storeCopy, options: .atomic)
         }
-        let dest = stateDir.appendingPathComponent("wallpaper-backup.txt")
-        try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
-        try? lines.joined(separator: "\n").write(to: dest, atomically: true, encoding: .utf8)
+        let lines = urls.enumerated().compactMap { index, url in url.map { "\(index)\t\($0.path)\n" } }
+        if !lines.isEmpty {
+            try? lines.joined().write(to: paths, atomically: true, encoding: .utf8)
+        }
     }
 }
 

@@ -292,5 +292,59 @@ do {
     check(child(["--child-read"], home: freshStore().directory) == "NeonDesk", "another home stays neutral")
 }
 
+// Wallpaper backup
+do {
+    let state = freshStore().directory
+    let source = LocalPaths.home.appendingPathComponent("Index.plist")
+    try Data("original".utf8).write(to: source)
+    let original = URL(fileURLWithPath: "/tmp/original.png")
+    WallpaperService.backupCurrent(to: state, store: source) { [original] }
+    try Data("changed".utf8).write(to: source)
+    WallpaperService.backupCurrent(to: state, store: source) { [URL(fileURLWithPath: "/tmp/other.png")] }
+    check(try String(contentsOf: state.appendingPathComponent("backup/wallpaper-store.plist"), encoding: .utf8) == "original", "store backup written once")
+    check(try String(contentsOf: state.appendingPathComponent("backup/wallpaper.txt"), encoding: .utf8) == "0\t/tmp/original.png\n", "path backup is newline terminated")
+    let other = freshStore().directory
+    WallpaperService.backupCurrent(to: other, store: source) { [WallpaperService.stillURL(for: CGSize(width: 10, height: 10))] }
+    check(!FileManager.default.fileExists(atPath: other.path), "own still is never backed up")
+}
+
+// Two isolated homes, each in its own process
+do {
+    let a = freshStore().directory, b = freshStore().directory
+    check(child(["--child-read"], home: a) == "NeonDesk" && child(["--child-read"], home: b) == "NeonDesk", "both homes start neutral")
+    _ = child(["--child-write", "Ada Lovelace"], home: a)
+    check(child(["--child-read"], home: b) == "NeonDesk", "second home unaffected")
+    _ = child(["--child-write", "Grace Hopper"], home: b)
+    check(child(["--child-read"], home: a) == "Ada Lovelace" && child(["--child-read"], home: b) == "Grace Hopper", "homes keep separate profiles")
+}
+
+// Lyrics network access requires opt-in
+do {
+    final class Counter: @unchecked Sendable { var count = 0 }
+    let counter = Counter()
+    let model = DeskModel(store: freshStore(), weatherTransport: Recorder().transport,
+                          spotifyReader: { SpotifySnapshot(playing: true, artist: "Artist", title: "Song") },
+                          reminderReader: { nil }, writesStills: false,
+                          lyricsFetcher: { _ in counter.count += 1; return [] })
+    model.loadOptionalSources()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    check(counter.count == 0, "no lyrics request before opt-in")
+    var on = UserSettings.reset
+    on.spotifyEnabled = true
+    try model.saveSettings(on)
+    for _ in 0..<50 where counter.count == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+    check(counter.count == 1, "lyrics requested after opt-in")
+}
+
+// No legacy identity in defaults
+do {
+    let scene = RenderScene.still(date: noon, settings: .neutral)
+    let text = [scene.displayName, scene.firstName, scene.lastName, scene.reminder,
+                String(decoding: try JSONEncoder().encode(UserSettings.neutral), as: UTF8.self)].joined(separator: " ").lowercased()
+    for old in ["mayank", "sharma", "gurgaon", "gurugram", "kolkata"] {
+        check(!text.contains(old), "defaults free of \(old)")
+    }
+}
+
 print("\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

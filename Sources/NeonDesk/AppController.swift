@@ -10,6 +10,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--write-stills") {
+            if !LocalPaths.isIsolated { WallpaperService.backupCurrent(to: stateDir) }
             DeskModel.shared.applyStoredTheme()
             DeskModel.shared.loadReminder()
             do {

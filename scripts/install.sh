@@ -3,27 +3,64 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="$ROOT/state"
+# Fixed per-user location, shared with the app and independent of where the repo lives.
+APP_STATE="$HOME/NeonDesk/state"
+BACKUP="$APP_STATE/backup"
 APP_SRC="$ROOT/build/NeonDesk.app"
 SAVER_SRC="$ROOT/build/NeonDesk.saver"
 APP_DEST="$HOME/Applications/NeonDesk.app"
 SAVER_DEST="$HOME/Library/Screen Savers/NeonDesk.saver"
+STORE="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
 
-mkdir -p "$STATE" "$HOME/Applications" "$HOME/Library/Screen Savers" "$HOME/Pictures/NeonDesk"
+mkdir -p "$STATE" "$BACKUP" "$HOME/Applications" "$HOME/Library/Screen Savers" "$HOME/Pictures/NeonDesk"
 
 "$ROOT/build.sh"
 
-# Backup dock so uninstall can restore it.
-{
-  echo "tilesize=$(defaults read com.apple.dock tilesize 2>/dev/null || echo missing)"
-  echo "magnification=$(defaults read com.apple.dock magnification 2>/dev/null || echo missing)"
-  echo "largesize=$(defaults read com.apple.dock largesize 2>/dev/null || echo missing)"
-} > "$STATE/dock-backup.txt"
-
-if [[ ! -f "$STATE/wallpaper-backup.txt" ]]; then
-  osascript -e 'tell application "System Events" to get POSIX path of (picture of every desktop as alias)' > "$STATE/wallpaper-osascript.txt" 2>/dev/null || true
+# Backups are written once per install cycle, so reinstalling keeps the originals.
+if [[ ! -f "$BACKUP/dock.txt" ]]; then
+  if [[ -d "$APP_DEST" && -s "$STATE/dock-backup.txt" ]]; then
+    # Upgrading over an install made by the older script.
+    cp "$STATE/dock-backup.txt" "$BACKUP/dock.txt"
+  else
+    {
+      for key in tilesize magnification largesize; do
+        echo "$key=$(defaults read com.apple.dock "$key" 2>/dev/null || echo missing)"
+      done
+    } > "$BACKUP/dock.txt.tmp"
+    mv "$BACKUP/dock.txt.tmp" "$BACKUP/dock.txt"
+  fi
 fi
 
-osascript -e 'tell application "System Events" to count desktops' > "$STATE/desktop-count.txt" 2>/dev/null || true
+if [[ ! -f "$BACKUP/wallpaper-store.plist" && ! -f "$BACKUP/wallpaper.txt" ]]; then
+  legacy="$APP_STATE/wallpaper-backup.txt"
+  if [[ -d "$APP_DEST" ]]; then
+    # The current desktop may already be NeonDesk's; only an older backup can help.
+    if [[ -s "$legacy" ]] && ! grep -qF "$HOME/Pictures/NeonDesk/" "$legacy"; then
+      { cat "$legacy"; echo; } | sed '/^$/d' > "$BACKUP/wallpaper.txt"
+    else
+      echo "Warning: no original wallpaper backup found for the existing install." >&2
+    fi
+  elif [[ -s "$STORE" ]]; then
+    cp "$STORE" "$BACKUP/wallpaper-store.plist"
+  fi
+fi
+
+if [[ ! -f "$BACKUP/screensaver.plist" && ! -f "$BACKUP/screensaver.none" ]]; then
+  tmp="$(mktemp)"
+  if defaults -currentHost export com.apple.screensaver "$tmp" 2>/dev/null \
+     && plutil -extract moduleDict xml1 -o "$BACKUP/screensaver.plist.tmp" "$tmp" 2>/dev/null; then
+    if grep -qF "NeonDesk.saver" "$BACKUP/screensaver.plist.tmp"; then
+      rm -f "$BACKUP/screensaver.plist.tmp"
+      touch "$BACKUP/screensaver.none"
+    else
+      mv "$BACKUP/screensaver.plist.tmp" "$BACKUP/screensaver.plist"
+    fi
+  else
+    rm -f "$BACKUP/screensaver.plist.tmp"
+    touch "$BACKUP/screensaver.none"
+  fi
+  rm -f "$tmp"
+fi
 
 if pgrep -x NeonDesk >/dev/null; then
   killall NeonDesk 2>/dev/null || true
