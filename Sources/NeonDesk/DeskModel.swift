@@ -8,6 +8,35 @@ extension Notification.Name {
 final class DeskModel {
     static let shared = DeskModel()
 
+    private let observer: SettingsObserver
+    private let weatherTransport: WeatherService.Transport
+    private let spotifyReader: () -> SpotifySnapshot?
+    private let reminderReader: () -> String?
+    private let writesStills: Bool
+    private let lyricsFetcher: (SpotifySnapshot) async -> [LyricLine]
+    private var weatherGeneration = 0
+
+    var settings: UserSettings { observer.settings }
+    var settingsStore: SettingsStore { observer.store }
+
+    init(
+        store: SettingsStore = .shared,
+        weatherTransport: @escaping WeatherService.Transport = WeatherService.live,
+        spotifyReader: @escaping () -> SpotifySnapshot? = SpotifyService.snapshot,
+        reminderReader: @escaping () -> String? = CursorReminder.latestTitle,
+        writesStills: Bool = true,
+        lyricsFetcher: @escaping (SpotifySnapshot) async -> [LyricLine] = {
+            await LyricsService.fetch(artist: $0.artist, title: $0.title, album: $0.album, duration: $0.duration)
+        }
+    ) {
+        self.lyricsFetcher = lyricsFetcher
+        observer = SettingsObserver(store: store)
+        self.weatherTransport = weatherTransport
+        self.spotifyReader = spotifyReader
+        self.reminderReader = reminderReader
+        self.writesStills = writesStills
+    }
+
     private(set) var mode: DeskMode = .work
     private(set) var followClock = true
     private(set) var onBattery = false
@@ -84,14 +113,14 @@ final class DeskModel {
         applyStoredTheme()
         applyStoredCompanion()
         onBattery = PowerService.onBattery()
-        transit = TransitCalendar.current()
-        applySpotify(SpotifyService.snapshot())
-        taskTitle = CursorReminder.latestTitle()
+        observer.refresh()
+        loadOptionalSources()
+        observer.observe { [weak self] in self?.settingsChanged() }
         lastHour = Calendar.current.component(.hour, from: Date())
         replayBoot()
-        Task { await refreshWeather() }
+        requestWeather()
         weatherTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
-            Task { await self?.refreshWeather() }
+            self?.requestWeather()
         }
         powerTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             self?.refreshPowerAndTransit()
@@ -110,7 +139,49 @@ final class DeskModel {
     }
 
     func loadReminder() {
-        taskTitle = CursorReminder.latestTitle()
+        taskTitle = settings.cursorReminderEnabled ? reminderReader() : nil
+    }
+
+    /// Each private source is touched only after the user opts in.
+    func loadOptionalSources() {
+        transit = TransitCalendar.current(settings: settings, store: observer.store)
+        pollSpotify()
+        loadReminder()
+    }
+
+    private func pollSpotify() {
+        applySpotify(settings.spotifyEnabled ? spotifyReader() : nil)
+    }
+
+    func saveSettings(_ next: UserSettings) throws {
+        var next = next
+        next.setupCompleted = true
+        try observer.store.save(next)
+        syncSettings()
+    }
+
+    func skipSetup() throws {
+        try saveSettings(observer.store.load())
+    }
+
+    func resetSettings() throws {
+        try saveSettings(.reset)
+    }
+
+    /// Picks up changes written by this or another process.
+    func syncSettings() {
+        if observer.refresh() { settingsChanged() }
+    }
+
+    private func settingsChanged() {
+        weatherGeneration += 1
+        weather = nil
+        companionPokeText = nil
+        loadOptionalSources()
+        requestWeather()
+        replayBoot()
+        refreshStills()
+        notify()
     }
 
     func applyStoredTheme() {
@@ -197,7 +268,7 @@ final class DeskModel {
     func pokeCompanion() {
         if spotify?.playing == true {
             SpotifyService.playPause()
-            applySpotify(SpotifyService.snapshot())
+            pollSpotify()
             notify()
             return
         }
@@ -208,7 +279,7 @@ final class DeskModel {
             companionReaction = Bool.random() ? .wave : .jump
             companionReactionUntil = Date().timeIntervalSinceReferenceDate + 2.4
         }
-        companionPokeText = weather?.display ?? DayPart.label(for: Date())
+        companionPokeText = settings.companionGreeting(weather: weather, at: Date())
         notify()
     }
 
@@ -257,26 +328,29 @@ final class DeskModel {
             intensity: intensity,
             animate: shouldAnimate,
             themeID: themeID,
+            settings: settings,
             reminder: reminder
         )
     }
 
     func stillScene() -> RenderScene {
-        RenderScene.still(date: Date(), themeID: themeID, reminder: reminder)
+        RenderScene.still(date: Date(), themeID: themeID, reminder: reminder, settings: settings)
     }
 
     func refreshStills() {
+        guard writesStills else { return }
         if (try? WallpaperService.writeStills(scene: stillScene())) != nil {
             WallpaperService.applyStills()
         }
     }
 
     private func tick() {
+        syncSettings()
         if mode == .show, let showDeadline, CACurrentMediaTime() >= showDeadline {
             setMode(.work)
             return
         }
-        applySpotify(SpotifyService.snapshot())
+        pollSpotify()
         expireCompanionReaction()
         let hour = Calendar.current.component(.hour, from: Date())
         if followClock, hour != lastHour {
@@ -289,23 +363,31 @@ final class DeskModel {
     }
 
     private func refreshReminder() {
-        taskTitle = CursorReminder.latestTitle()
+        loadReminder()
         notify()
     }
 
     private func refreshPowerAndTransit() {
         onBattery = PowerService.onBattery()
-        transit = TransitCalendar.current()
+        transit = TransitCalendar.current(settings: settings, store: observer.store)
         notify()
     }
 
-    private func refreshWeather() async {
-        if let snapshot = await WeatherService.fetch() {
-            await MainActor.run {
-                self.weather = snapshot
-                self.notify()
-            }
-        }
+    private func requestWeather() {
+        guard settings.weatherEnabled else { return }
+        Task { await refreshWeather() }
+    }
+
+    @MainActor
+    func refreshWeather() async {
+        let requested = settings
+        let generation = weatherGeneration
+        guard requested.weatherEnabled,
+              let snapshot = await WeatherService.fetch(for: requested, transport: weatherTransport),
+              generation == weatherGeneration
+        else { return }
+        weather = snapshot
+        notify()
     }
 
     private func expireCompanionReaction() {
@@ -339,12 +421,7 @@ final class DeskModel {
     }
 
     private func refreshLyrics(for snapshot: SpotifySnapshot, key: String) async {
-        let lines = await LyricsService.fetch(
-            artist: snapshot.artist,
-            title: snapshot.title,
-            album: snapshot.album,
-            duration: snapshot.duration
-        )
+        let lines = await lyricsFetcher(snapshot)
         await MainActor.run {
             guard self.lyricsKey == key else { return }
             self.lyrics = LyricSheet(trackID: key, lines: lines)

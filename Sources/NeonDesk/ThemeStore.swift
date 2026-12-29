@@ -1,8 +1,7 @@
 import Foundation
 
 enum ThemeStore {
-    static let stateURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("NeonDesk/state/theme.txt")
+    static let stateURL = LocalPaths.legacyState.appendingPathComponent("theme.txt")
 
     static func load() -> String {
         let raw = (try? String(contentsOf: stateURL, encoding: .utf8))?
@@ -19,8 +18,7 @@ enum ThemeStore {
 }
 
 enum CompanionStore {
-    static let stateURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("NeonDesk/state/companion.txt")
+    static let stateURL = LocalPaths.legacyState.appendingPathComponent("companion.txt")
 
     struct State {
         var enabled: Bool
@@ -80,7 +78,7 @@ enum CompanionStore {
 
 enum CursorReminder {
     static func latestTitle() -> String? {
-        let db = FileManager.default.homeDirectoryForCurrentUser
+        let db = LocalPaths.home
             .appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/conversation-search.db")
         guard FileManager.default.fileExists(atPath: db.path) else { return nil }
         let process = Process()

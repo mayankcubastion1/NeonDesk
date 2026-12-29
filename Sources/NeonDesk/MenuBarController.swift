@@ -43,6 +43,12 @@ final class MenuBarController {
         wanderItem.target = self
 
         menu.addItem(.separator())
+        let settings = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        let reset = menu.addItem(withTitle: "Reset Personalization…", action: #selector(resetSettings), keyEquivalent: "")
+        reset.target = self
+
+        menu.addItem(.separator())
         let saver = menu.addItem(withTitle: "Start Screensaver", action: #selector(startSaver), keyEquivalent: "")
         saver.target = self
         menu.addItem(.separator())
@@ -90,6 +96,9 @@ final class MenuBarController {
         }
         ScreensaverWindow.present()
     }
+
+    @objc private func openSettings() { SettingsWindowController.shared.present(firstLaunch: false) }
+    @objc private func resetSettings() { SettingsWindowController.confirmReset() }
 
     @objc private func quit() {
         NSApp.terminate(nil)
@@ -147,7 +156,6 @@ final class SaverCanvas: NSView {
         ctx.scaleBy(x: 1, y: -1)
         LEDRenderer.drawWallpaper(in: ctx, rect: bounds, scene: DeskModel.shared.scene())
         ctx.restoreGState()
-        let now = Date()
         let figureSize = StickFigure.canvasSize
         let figureRect = CGRect(
             x: bounds.midX - figureSize.width / 2,
@@ -158,19 +166,7 @@ final class SaverCanvas: NSView {
         StickFigure.draw(
             in: ctx,
             rect: figureRect,
-            scene: CompanionScene(
-                theme: DeskModel.shared.theme,
-                now: now,
-                mediaTime: Date().timeIntervalSinceReferenceDate,
-                singing: false,
-                pose: CompanionPose.forDate(now),
-                reaction: .none,
-                look: 0,
-                lyricLine: "",
-                lyricWord: "",
-                lyricProgress: 0,
-                cloudText: ""
-            )
+            scene: CompanionScene.screensaver(for: DeskModel.shared.scene(), look: 0)
         )
     }
 }

@@ -6,11 +6,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var widgets: WidgetController?
     private var companion: CompanionController?
     private var menuBar: MenuBarController?
-    private let stateDir = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("NeonDesk/state", isDirectory: true)
+    private let stateDir = LocalPaths.legacyState
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--write-stills") {
+            if !LocalPaths.isIsolated { WallpaperService.backupCurrent(to: stateDir) }
             DeskModel.shared.applyStoredTheme()
             DeskModel.shared.loadReminder()
             do {
@@ -41,10 +41,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         HotkeyMonitor.shared.onToggleShow = { DeskModel.shared.toggleShow() }
         HotkeyMonitor.shared.register()
 
-        do {
-            try SMAppService.mainApp.register()
-        } catch {
-            NSLog("NeonDesk: login item register skipped: %@", error.localizedDescription)
+        if !LocalPaths.isIsolated {
+            do {
+                try SMAppService.mainApp.register()
+            } catch {
+                NSLog("NeonDesk: login item register skipped: %@", error.localizedDescription)
+            }
+        }
+
+        if DeskModel.shared.settings.needsSetup {
+            SettingsWindowController.shared.present(firstLaunch: true)
         }
     }
 

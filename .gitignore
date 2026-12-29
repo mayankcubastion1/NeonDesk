@@ -16,3 +16,10 @@ Pictures/
 .vscode/
 *.swp
 *~
+
+# Personal settings and credentials stay on each Mac
+settings.json
+transits.json
+.env
+.env.*
+dist/

@@ -136,9 +136,12 @@ public struct RenderScene: Sendable {
     public var intensity: CGFloat
     public var animate: Bool
     public var themeID: ThemeID
-    public var firstName: String
-    public var lastName: String
+    public var settings: UserSettings
     public var reminder: String
+
+    public var displayName: String { settings.effectiveName }
+    public var firstName: String { settings.nameParts.first }
+    public var lastName: String { settings.nameParts.second }
 
     public var theme: Theme { Theme.palette(themeID) }
 
@@ -149,8 +152,7 @@ public struct RenderScene: Sendable {
         intensity: CGFloat,
         animate: Bool,
         themeID: ThemeID,
-        firstName: String = "MAYANK",
-        lastName: String = "SHARMA",
+        settings: UserSettings,
         reminder: String
     ) {
         self.now = now
@@ -159,12 +161,16 @@ public struct RenderScene: Sendable {
         self.intensity = intensity
         self.animate = animate
         self.themeID = themeID
-        self.firstName = firstName
-        self.lastName = lastName
+        self.settings = settings
         self.reminder = reminder
     }
 
-    public static func still(date: Date = Date(), themeID: ThemeID? = nil, reminder: String = "") -> RenderScene {
+    public static func still(
+        date: Date = Date(),
+        themeID: ThemeID? = nil,
+        reminder: String = "",
+        settings: UserSettings = SettingsStore.shared.load()
+    ) -> RenderScene {
         let theme = themeID ?? ThemeID.forDate(date)
         return RenderScene(
             now: date,
@@ -173,7 +179,23 @@ public struct RenderScene: Sendable {
             intensity: 0.9,
             animate: false,
             themeID: theme,
+            settings: settings,
             reminder: reminder.isEmpty ? DayPart.reminder(for: date, task: nil) : reminder
+        )
+    }
+
+    public static func screensaver(now: Date, elapsed: TimeInterval, themeID: ThemeID, settings: UserSettings) -> RenderScene {
+        let cycle = elapsed.truncatingRemainder(dividingBy: 18)
+        let boot = CGFloat(min(1, cycle / 4.0))
+        return RenderScene(
+            now: now,
+            mediaTime: elapsed,
+            boot: cycle > 16 ? CGFloat((18 - cycle) / 2) : boot,
+            intensity: 1,
+            animate: true,
+            themeID: themeID,
+            settings: settings,
+            reminder: DayPart.reminder(for: now, task: nil)
         )
     }
 }

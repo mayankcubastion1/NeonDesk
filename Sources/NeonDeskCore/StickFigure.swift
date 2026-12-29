@@ -49,6 +49,7 @@ public struct CompanionScene: Sendable {
     public var lyricWord: String
     public var lyricProgress: CGFloat
     public var cloudText: String
+    public var settings: UserSettings
 
     public init(
         theme: Theme,
@@ -62,7 +63,8 @@ public struct CompanionScene: Sendable {
         lyricLine: String,
         lyricWord: String,
         lyricProgress: CGFloat,
-        cloudText: String
+        cloudText: String,
+        settings: UserSettings = .neutral
     ) {
         self.theme = theme
         self.now = now
@@ -76,6 +78,27 @@ public struct CompanionScene: Sendable {
         self.lyricWord = lyricWord
         self.lyricProgress = max(0, min(1, lyricProgress))
         self.cloudText = cloudText
+        self.settings = settings
+    }
+
+    /// Idle companion drawn by the screensaver.
+    public static func screensaver(for scene: RenderScene, look: CGFloat) -> CompanionScene {
+        let cycle = scene.mediaTime.truncatingRemainder(dividingBy: 18)
+        let greeting = scene.settings.hasCustomName && (5..<9).contains(cycle)
+        return CompanionScene(
+            theme: scene.theme,
+            now: scene.now,
+            mediaTime: scene.mediaTime,
+            singing: false,
+            pose: CompanionPose.forDate(scene.now),
+            reaction: .none,
+            look: look,
+            lyricLine: "",
+            lyricWord: "",
+            lyricProgress: 0,
+            cloudText: greeting ? scene.settings.companionGreeting(weather: nil, at: scene.now) : "",
+            settings: scene.settings
+        )
     }
 
     public var showsCloud: Bool {

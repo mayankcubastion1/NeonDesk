@@ -54,6 +54,10 @@ public enum LEDFont {
         "?": ["01110", "10001", "00001", "00010", "00100", "00000", "00100"],
     ]
 
+    public static func supports(_ text: String) -> Bool {
+        text.uppercased().allSatisfy { glyphs[$0] != nil }
+    }
+
     public static func textWidth(_ text: String, pitch: CGFloat, gap: CGFloat) -> CGFloat {
         let count = CGFloat(text.count)
         guard count > 0 else { return 0 }
@@ -80,6 +84,8 @@ public enum LEDFont {
         drawOffDots: Bool = true
     ) {
         let upper = text.uppercased()
+        // Shrink the fixed glow offsets when long names or small previews reduce the pitch.
+        let k = min(1, pitch / 11)
         for (index, char) in upper.enumerated() {
             let glyph = glyphs[char] ?? glyphs[" "]!
             let left = origin.x + CGFloat(index) * (5 * pitch + gap)
@@ -97,19 +103,19 @@ public enum LEDFont {
                     if bit == "1" {
                         let halo = Palette.bg.mix(color, 0.45 * local)
                         let core = color.mix(Palette.white, coreWhite * local)
-                        let r = max(1, radius + local * 0.8)
-                        fillCircle(ctx, cx: cx, cy: cy, r: r + 3, color: halo)
+                        let r = max(k, radius + local * 0.8 * k)
+                        fillCircle(ctx, cx: cx, cy: cy, r: r + 3 * k, color: halo)
                         fillCircle(ctx, cx: cx, cy: cy, r: r, color: core)
-                        let highlight = max(1, r / 3)
+                        let highlight = max(k, r / 3)
                         fillCircle(
                             ctx,
-                            cx: cx - 0.4,
-                            cy: cy - 1,
+                            cx: cx - 0.4 * k,
+                            cy: cy - k,
                             r: highlight,
                             color: core.mix(Palette.white, bleach)
                         )
                     } else if drawOffDots {
-                        let dimR = max(1, radius - 2)
+                        let dimR = max(k, radius - 2 * k)
                         fillCircle(ctx, cx: cx, cy: cy, r: dimR, color: Palette.dim)
                     }
                 }
