@@ -3,21 +3,84 @@ import Foundation
 import IOKit.ps
 
 struct WeatherService {
-    static func fetch() async -> WeatherSnapshot? {
-        guard let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=28.4595&longitude=77.0266&current=temperature_2m,weather_code&timezone=Asia%2FKolkata") else {
-            return nil
+    typealias Transport = (URL) async throws -> Data
+
+    // Ephemeral so coordinates and lookups are not left in the shared URL cache.
+    private static let session = URLSession(configuration: .ephemeral)
+
+    static let live: Transport = { url in
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw URLError(.badServerResponse)
         }
+        return data
+    }
+
+    static func forecastURL(for location: WeatherLocation) -> URL? {
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
+        components?.queryItems = [
+            URLQueryItem(name: "latitude", value: String(location.latitude)),
+            URLQueryItem(name: "longitude", value: String(location.longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,weather_code"),
+            URLQueryItem(name: "timezone", value: location.timeZone ?? "auto")
+        ]
+        return components?.url
+    }
+
+    /// Makes no request unless a location is configured.
+    static func fetch(for settings: UserSettings, transport: Transport = live) async -> WeatherSnapshot? {
+        guard let location = settings.weatherLocation, let url = forecastURL(for: location) else { return nil }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let data = try await transport(url)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let current = json["current"] as? [String: Any]
+                  let current = json["current"] as? [String: Any],
+                  let temp = (current["temperature_2m"] as? NSNumber)?.doubleValue, temp.isFinite, abs(temp) < 200
             else { return nil }
-            let temp = (current["temperature_2m"] as? NSNumber)?.doubleValue ?? (current["temperature_2m"] as? Double) ?? 0
-            let code = (current["weather_code"] as? NSNumber)?.intValue ?? (current["weather_code"] as? Int) ?? 0
+            let code = (current["weather_code"] as? NSNumber)?.intValue ?? 0
             return WeatherSnapshot(celsius: Int(temp.rounded()), label: label(for: code))
         } catch {
             return nil
         }
+    }
+
+    /// Resolves "latitude, longitude" locally, or "City[, Region or Country]" through Open-Meteo.
+    static func resolve(_ raw: String, transport: Transport = live) async throws -> WeatherLocation {
+        let query = try DisplayText.validate(raw, limit: DisplayText.locationLimit)
+        guard !query.isEmpty else { throw SettingsError.noVisibleText }
+        if let coordinates = try WeatherLocation.parseCoordinates(query) { return coordinates }
+        let parts = query.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let city = parts.first else { throw SettingsError.locationNotFound }
+        let qualifiers = parts.dropFirst().map { $0.lowercased() }
+        var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
+        components?.queryItems = [
+            URLQueryItem(name: "name", value: city),
+            URLQueryItem(name: "count", value: qualifiers.isEmpty ? "1" : "50"),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let url = components?.url else { throw SettingsError.locationNotFound }
+        let json: [String: Any]
+        do {
+            let data = try await transport(url)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw SettingsError.lookupFailed
+            }
+            json = object
+        } catch {
+            throw SettingsError.lookupFailed
+        }
+        let results = json["results"] as? [[String: Any]] ?? []
+        for result in results {
+            let regions = ["admin1", "admin2", "country", "country_code"].compactMap { (result[$0] as? String)?.lowercased() }
+            guard qualifiers.allSatisfy(regions.contains),
+                  let name = result["name"] as? String,
+                  let lat = (result["latitude"] as? NSNumber)?.doubleValue,
+                  let lon = (result["longitude"] as? NSNumber)?.doubleValue
+            else { continue }
+            return try WeatherLocation(name: name, latitude: lat, longitude: lon, timeZone: result["timezone"] as? String)
+        }
+        throw SettingsError.locationNotFound
     }
 
     private static func label(for code: Int) -> String {
@@ -200,7 +263,7 @@ enum PowerService {
 }
 
 enum WallpaperService {
-    static let stillDir = FileManager.default.homeDirectoryForCurrentUser
+    static let stillDir = LocalPaths.home
         .appendingPathComponent("Pictures/NeonDesk", isDirectory: true)
 
     static func stillURL(for size: CGSize) -> URL {
@@ -220,6 +283,7 @@ enum WallpaperService {
     }
 
     static func applyStills() {
+        guard !LocalPaths.isIsolated else { return }
         for screen in NSScreen.screens {
             let pixelWidth = screen.frame.width * screen.backingScaleFactor
             let url: URL

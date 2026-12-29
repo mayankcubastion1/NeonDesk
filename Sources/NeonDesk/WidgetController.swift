@@ -30,7 +30,7 @@ final class WidgetView: NSView {
         case .clock:
             LEDRenderer.drawClockPanel(in: ctx, rect: bounds, date: Date(), theme: theme)
         case .weather:
-            LEDRenderer.drawWeatherPanel(in: ctx, rect: bounds, weather: model.weather, theme: theme)
+            LEDRenderer.drawWeatherPanel(in: ctx, rect: bounds, weather: model.weather, settings: model.settings, theme: theme)
         case .spotify:
             if let spotify = model.spotify {
                 LEDRenderer.drawSpotifyPanel(in: ctx, rect: bounds, spotify: spotify, theme: theme)
@@ -93,7 +93,7 @@ final class WidgetController {
         let spotify = makeWindow(kind: .spotify, size: NSSize(width: 320, height: 40), screen: screen)
         let transit = makeWindow(kind: .transit, size: NSSize(width: 160, height: 40), screen: screen)
         if let view = spotify.contentView as? WidgetView {
-            view.onClick = { SpotifyService.playPause() }
+            view.onClick = { if DeskModel.shared.settings.spotifyEnabled { SpotifyService.playPause() } }
         }
         var cluster = Cluster(clock: clock, weather: weather, spotify: spotify, transit: transit, screenID: screen.displayID)
         place(cluster: &cluster, on: screen)
@@ -164,7 +164,7 @@ final class WidgetController {
             applyChrome(cluster.spotify)
             applyChrome(cluster.transit)
             cluster.clock.setIsVisible(!hidden)
-            cluster.weather.setIsVisible(!hidden)
+            cluster.weather.setIsVisible(!hidden && model.settings.weatherEnabled)
             cluster.spotify.setIsVisible(!hidden && model.spotify != nil)
             cluster.transit.setIsVisible(!hidden && model.transit != nil)
             let level = lifted
@@ -173,6 +173,8 @@ final class WidgetController {
             for window in [cluster.clock, cluster.weather, cluster.spotify, cluster.transit] {
                 window.level = level
                 window.ignoresMouseEvents = !(lifted && window === cluster.spotify)
+                // Ordering a hidden window would put an empty panel back on screen.
+                guard window.isVisible else { continue }
                 if lifted {
                     window.orderFront(nil)
                 } else {

@@ -128,7 +128,8 @@ final class CompanionController {
             lyricLine: moment?.line ?? "",
             lyricWord: moment?.word ?? "",
             lyricProgress: moment?.progress ?? 0,
-            cloudText: cloud
+            cloudText: cloud,
+            settings: model.settings
         )
     }
 
@@ -391,7 +392,8 @@ private extension CompanionScene {
             lyricLine: "",
             lyricWord: "",
             lyricProgress: 0,
-            cloudText: ""
+            cloudText: "",
+            settings: DeskModel.shared.settings
         )
     }
 }

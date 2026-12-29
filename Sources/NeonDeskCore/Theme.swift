@@ -37,8 +37,7 @@ public enum ThemeID: String, CaseIterable, Sendable {
     }
 
     public static func resolved(at date: Date = Date()) -> ThemeID {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("NeonDesk/state/theme.txt")
+        let url = LocalPaths.legacyState.appendingPathComponent("theme.txt")
         let raw = (try? String(contentsOf: url, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if let raw, raw != "clock", let id = ThemeID(rawValue: raw) {

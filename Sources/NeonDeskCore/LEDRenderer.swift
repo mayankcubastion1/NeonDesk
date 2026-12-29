@@ -18,7 +18,7 @@ public enum LEDRenderer {
         }
 
         let fadeIn = fade(scene.boot, start: 0.08, end: 0.55)
-        if theme.usesLED {
+        if NameLayout.usesLED(scene) {
             drawLEDName(ctx, rect: rect, scene: scene, alpha: fadeIn)
         } else {
             drawTypeName(ctx, rect: rect, scene: scene, alpha: fadeIn)
@@ -75,11 +75,12 @@ public enum LEDRenderer {
         )
     }
 
-    public static func drawWeatherPanel(in ctx: CGContext, rect: CGRect, weather: WeatherSnapshot?, theme: Theme) {
+    public static func drawWeatherPanel(in ctx: CGContext, rect: CGRect, weather: WeatherSnapshot?, settings: UserSettings, theme: Theme) {
+        guard let location = settings.weatherLocation else { return }
         fillPanel(ctx, rect: rect, color: theme.panel)
         let pad: CGFloat = 16
         drawSystemText(
-            "Gurugram",
+            location.name,
             in: ctx,
             rect: CGRect(x: rect.minX + pad, y: rect.minY + 10, width: rect.width - pad * 2, height: 18),
             font: .systemFont(ofSize: 12, weight: .medium),
@@ -158,29 +159,23 @@ public enum LEDRenderer {
 
     private static func drawLEDName(_ ctx: CGContext, rect: CGRect, scene: RenderScene, alpha: CGFloat) {
         guard alpha > 0.04 else { return }
-        let scale = min(rect.width / 2560, rect.height / 1664)
         let pulse: CGFloat = scene.animate ? 0.8 + 0.12 * sin(scene.mediaTime * .pi / 4) : 0.86
         let scanX: CGFloat? = scene.animate
             ? rect.minX - 80 + (rect.width + 160) * CGFloat((scene.mediaTime.truncatingRemainder(dividingBy: 10)) / 10)
             : nil
-        let namePitch = max(11, 17 * scale * (rect.width < 2000 ? 0.92 : 1))
-        let nameGap = namePitch * 0.86
-        let nameRadius = max(2.1, namePitch * 0.34)
-        let space = namePitch * 2.2
+        let layout = NameLayout.led(first: scene.firstName, second: scene.lastName, in: rect)
+        let namePitch = layout.pitch
+        let nameGap = layout.gap
+        let nameRadius = layout.radius
         let first = reveal(scene.firstName, start: 0.02, end: 0.38, boot: scene.boot)
         let last = reveal(scene.lastName, start: 0.32, end: 0.68, boot: scene.boot)
-        let firstW = LEDFont.textWidth(scene.firstName, pitch: namePitch, gap: nameGap)
-        let titleW = firstW + space + LEDFont.textWidth(scene.lastName, pitch: namePitch, gap: nameGap)
-        let titleH = LEDFont.textHeight(pitch: namePitch)
-        let titleX = rect.midX - titleW / 2
-        let titleY = rect.midY - titleH * 1.05
         ctx.saveGState()
         ctx.setAlpha(alpha)
         if !first.isEmpty {
             LEDFont.drawText(
                 ctx,
                 text: first,
-                origin: CGPoint(x: titleX, y: titleY),
+                origin: layout.first.origin,
                 pitch: namePitch,
                 gap: nameGap,
                 radius: nameRadius,
@@ -197,7 +192,7 @@ public enum LEDRenderer {
             LEDFont.drawText(
                 ctx,
                 text: last,
-                origin: CGPoint(x: titleX + firstW + space, y: titleY),
+                origin: layout.second.origin,
                 pitch: namePitch,
                 gap: nameGap,
                 radius: nameRadius,
@@ -215,18 +210,19 @@ public enum LEDRenderer {
 
     private static func drawTypeName(_ ctx: CGContext, rect: CGRect, scene: RenderScene, alpha: CGFloat) {
         guard alpha > 0.04 else { return }
-        let size: CGFloat = min(64, max(40, rect.width * 0.036))
-        let nameRect = CGRect(x: rect.minX + 80, y: rect.midY - size * 1.15, width: rect.width - 160, height: size + 8)
+        let layout = NameLayout.type(scene.displayName, in: rect)
         ctx.saveGState()
         ctx.setAlpha(alpha)
-        drawSystemText(
-            "Mayank Sharma",
-            in: ctx,
-            rect: nameRect,
-            font: .systemFont(ofSize: size, weight: .light),
-            color: scene.theme.name,
-            alignment: .center
-        )
+        for line in layout.lines {
+            drawSystemText(
+                line.text,
+                in: ctx,
+                rect: line.rect,
+                font: NameLayout.font(layout.fontSize),
+                color: scene.theme.name,
+                alignment: .center
+            )
+        }
         ctx.restoreGState()
     }
 
@@ -240,7 +236,7 @@ public enum LEDRenderer {
             let namePitch = max(11, 17 * scale)
             y = rect.midY + namePitch * 4.2
         } else {
-            y = rect.midY + 18
+            y = max(rect.midY + 18, NameLayout.type(scene.displayName, in: rect).bounds.maxY + 4)
         }
         drawSystemText(
             line,

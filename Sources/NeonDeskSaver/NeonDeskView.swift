@@ -3,6 +3,7 @@ import ScreenSaver
 
 @objc(NeonDeskView)
 final class NeonDeskView: ScreenSaverView {
+    private let settings = SettingsObserver()
     private var bootStart = Date().timeIntervalSinceReferenceDate
 
     override init?(frame: NSRect, isPreview: Bool) {
@@ -18,6 +19,7 @@ final class NeonDeskView: ScreenSaverView {
     override func startAnimation() {
         super.startAnimation()
         bootStart = Date().timeIntervalSinceReferenceDate
+        settings.refresh()
     }
 
     override func animateOneFrame() {
@@ -27,17 +29,12 @@ final class NeonDeskView: ScreenSaverView {
     override func draw(_ rect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let elapsed = Date().timeIntervalSinceReferenceDate - bootStart
-        let cycle = elapsed.truncatingRemainder(dividingBy: 18)
-        let boot = CGFloat(min(1, cycle / 4.0))
         let now = Date()
-        let scene = RenderScene(
+        let scene = RenderScene.screensaver(
             now: now,
-            mediaTime: elapsed,
-            boot: cycle > 16 ? CGFloat((18 - cycle) / 2) : boot,
-            intensity: 1,
-            animate: true,
+            elapsed: elapsed,
             themeID: ThemeID.resolved(at: now),
-            reminder: DayPart.reminder(for: now, task: nil)
+            settings: settings.current()
         )
         ctx.saveGState()
         ctx.translateBy(x: 0, y: bounds.height)
@@ -51,19 +48,7 @@ final class NeonDeskView: ScreenSaverView {
             width: figureSize.width,
             height: figureSize.height
         )
-        let companion = CompanionScene(
-            theme: scene.theme,
-            now: now,
-            mediaTime: elapsed,
-            singing: false,
-            pose: CompanionPose.forDate(now),
-            reaction: .none,
-            look: 0.18 * sin(elapsed * 0.7),
-            lyricLine: "",
-            lyricWord: "",
-            lyricProgress: 0,
-            cloudText: ""
-        )
+        let companion = CompanionScene.screensaver(for: scene, look: 0.18 * sin(elapsed * 0.7))
         StickFigure.draw(in: ctx, rect: figureRect, scene: companion)
     }
 
